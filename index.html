@@ -10,8 +10,11 @@
     :root { --bg:#121212; --card:#1e1e1e; --text:#f0f0f0; --muted:#999; --border:#333; }
   }
   * { box-sizing:border-box; margin:0; padding:0; }
-  body { font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); padding:20px 16px 100px; max-width:640px; margin:0 auto; }
-  h1 { font-size:28px; margin-bottom:16px; }
+  body { font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); padding:20px 16px 110px; max-width:640px; margin:0 auto; }
+  h1 { font-size:28px; margin-bottom:14px; }
+  .tabs { display:flex; gap:8px; margin-bottom:16px; }
+  .tabs button { flex:1; padding:11px; font-size:16px; border-radius:12px; }
+  .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
   .summary { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px; margin-bottom:16px; }
   .summary .big { font-size:40px; font-weight:700; }
   .summary .sub { color:var(--muted); margin-top:6px; font-size:14px; line-height:1.6; }
@@ -20,7 +23,9 @@
   .item .name { font-size:17px; font-weight:600; }
   .item .meta { color:var(--muted); font-size:13px; margin-top:4px; line-height:1.5; }
   .item .price { font-size:18px; font-weight:700; white-space:nowrap; }
+  .item .price.income { color:#2e7d32; }
   .item .due-soon { color:var(--danger); font-weight:600; }
+  .day-title { color:var(--muted); font-size:14px; margin:18px 2px 8px; }
   .actions { display:flex; gap:8px; margin-top:10px; }
   button { font:inherit; border:1px solid var(--border); background:var(--card); color:var(--text); border-radius:10px; padding:8px 14px; cursor:pointer; font-size:14px; }
   button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
@@ -35,21 +40,42 @@
   .dialog-actions { display:flex; gap:10px; margin-top:22px; }
   .dialog-actions button { flex:1; padding:12px; }
   .empty { text-align:center; color:var(--muted); padding:48px 0; line-height:1.8; }
+  .month-nav { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+  .month-nav .m { font-size:18px; font-weight:600; }
 </style>
 </head>
 <body>
 <h1>订阅簿</h1>
-<div class="summary">
-  <div>每月折算支出</div>
-  <div class="big" id="monthlyTotal">¥0</div>
-  <div class="sub" id="summarySub"></div>
+<div class="tabs">
+  <button id="tab-subs" class="on">订阅</button>
+  <button id="tab-ledger">记账</button>
 </div>
-<div id="list"></div>
+<div id="page-subs">
+  <div class="summary">
+    <div>每月折算支出</div>
+    <div class="big" id="monthlyTotal">¥0</div>
+    <div class="sub" id="summarySub"></div>
+  </div>
+  <div id="list"></div>
+</div>
+<div id="page-ledger" hidden>
+  <div class="month-nav">
+    <button id="prevMonth">‹ 上月</button>
+    <div class="m" id="monthLabel"></div>
+    <button id="nextMonth">下月 ›</button>
+  </div>
+  <div class="summary">
+    <div>本月支出</div>
+    <div class="big" id="monthExpense">¥0</div>
+    <div class="sub" id="ledgerSub"></div>
+  </div>
+  <div id="txList"></div>
+</div>
 <button id="addBtn" class="primary">＋ 记一笔订阅</button>
 
-<dialog id="editor">
-  <h2 id="editorTitle">记一笔订阅</h2>
-  <form id="form" method="dialog">
+<dialog id="subEditor">
+  <h2 id="subEditorTitle">记一笔订阅</h2>
+  <form id="subForm" method="dialog">
     <label>名称</label>
     <input id="f-name" required placeholder="如：视频会员、网费、保险">
     <div class="row">
@@ -77,25 +103,52 @@
     <label><input id="f-auto" type="checkbox" checked style="width:auto"> 自动续费</label>
     <label><input id="f-paused" type="checkbox" style="width:auto"> 已暂停</label>
     <div class="dialog-actions">
-      <button type="button" id="cancelBtn">取消</button>
+      <button type="button" class="cancel">取消</button>
+      <button type="submit" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="txEditor">
+  <h2 id="txEditorTitle">记一笔</h2>
+  <form id="txForm" method="dialog">
+    <div class="row">
+      <div><label>类型</label>
+        <select id="t-type"><option value="expense">支出</option><option value="income">收入</option></select>
+      </div>
+      <div><label>金额（元）</label><input id="t-amount" type="number" step="0.01" min="0" required></div>
+    </div>
+    <label>分类</label>
+    <select id="t-category">
+      <option>餐饮</option><option>交通</option><option>购物</option><option>娱乐</option>
+      <option>学习</option><option>订阅</option><option>工资/零花钱</option><option>其他</option>
+    </select>
+    <label>日期</label>
+    <input id="t-date" type="date" required>
+    <label>备注</label>
+    <textarea id="t-note" rows="2" placeholder="如：午饭、买书"></textarea>
+    <div class="dialog-actions">
+      <button type="button" class="cancel">取消</button>
       <button type="submit" class="primary">保存</button>
     </div>
   </form>
 </dialog>
 
 <script>
-const KEY = "subscription-book-v1";
-const CYCLE_MONTHS = { week: 7/30.44, month: 1, quarter: 3, year: 12 };
-const CYCLE_LABEL = { week: "周", month: "月", quarter: "季", year: "年" };
-let subs = JSON.parse(localStorage.getItem(KEY) || "[]");
-let editingId = null;
-
 const $ = id => document.getElementById(id);
-const save = () => localStorage.setItem(KEY, JSON.stringify(subs));
 const money = n => "¥" + (Math.round(n * 100) / 100).toLocaleString("zh-CN");
 const today = () => { const d = new Date(); d.setHours(0,0,0,0); return d; };
 const parseDate = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
 const fmtDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+
+/* ---------- 订阅 ---------- */
+const SUB_KEY = "subscription-book-v1";
+const CYCLE_MONTHS = { week: 7/30.44, month: 1, quarter: 3, year: 12 };
+const CYCLE_LABEL = { week: "周", month: "月", quarter: "季", year: "年" };
+let subs = JSON.parse(localStorage.getItem(SUB_KEY) || "[]");
+let editingSubId = null;
+const saveSubs = () => localStorage.setItem(SUB_KEY, JSON.stringify(subs));
 
 function advance(dateStr, cycle, every) {
   const d = parseDate(dateStr);
@@ -105,10 +158,10 @@ function advance(dateStr, cycle, every) {
   else d.setFullYear(d.getFullYear() + every);
   return fmtDate(d);
 }
-function monthlyCost(s) { return s.price / (CYCLE_MONTHS[s.cycle] * s.every); }
-function daysUntil(s) { return Math.round((parseDate(s.next) - today()) / 86400000); }
+const monthlyCost = s => s.price / (CYCLE_MONTHS[s.cycle] * s.every);
+const daysUntil = s => Math.round((parseDate(s.next) - today()) / 86400000);
 
-function render() {
+function renderSubs() {
   const active = subs.filter(s => !s.paused);
   const monthly = active.reduce((sum, s) => sum + monthlyCost(s), 0);
   $("monthlyTotal").textContent = money(monthly);
@@ -121,7 +174,6 @@ function render() {
     sub += `<br>未来 30 天要扣 ${upcoming.length} 笔，共 ${money(upcoming.reduce((a,s)=>a+s.price,0))}`;
   }
   $("summarySub").innerHTML = sub;
-
   $("list").innerHTML = sorted.length ? "" :
     `<div class="empty">还没有记录<br>点下面按钮，记下你的第一个订阅</div>`;
   for (const s of sorted) {
@@ -145,18 +197,23 @@ function render() {
       <div class="price">${money(s.price)}</div>`;
     el.querySelector(".name").textContent = s.name;
     if (s.note) el.querySelector(".meta").append(document.createTextNode(s.note));
-    el.querySelector('[data-act="renew"]').onclick = () => { s.next = advance(s.next, s.cycle, s.every); save(); render(); };
-    el.querySelector('[data-act="edit"]').onclick = () => openEditor(s);
+    el.querySelector('[data-act="renew"]').onclick = () => {
+      txs.push({ id: uid(), type: "expense", amount: s.price, category: "订阅",
+                 date: fmtDate(today()), note: s.name + " 续费" });
+      saveTxs();
+      s.next = advance(s.next, s.cycle, s.every);
+      saveSubs(); renderSubs(); renderLedger();
+    };
+    el.querySelector('[data-act="edit"]').onclick = () => openSubEditor(s);
     el.querySelector('[data-act="del"]').onclick = () => {
-      if (confirm(`删除「${s.name}」？`)) { subs = subs.filter(x => x.id !== s.id); save(); render(); }
+      if (confirm(`删除「${s.name}」？`)) { subs = subs.filter(x => x.id !== s.id); saveSubs(); renderSubs(); }
     };
     $("list").append(el);
   }
 }
-
-function openEditor(s) {
-  editingId = s ? s.id : null;
-  $("editorTitle").textContent = s ? "编辑订阅" : "记一笔订阅";
+function openSubEditor(s) {
+  editingSubId = s ? s.id : null;
+  $("subEditorTitle").textContent = s ? "编辑订阅" : "记一笔订阅";
   $("f-name").value = s?.name || "";
   $("f-price").value = s?.price ?? "";
   $("f-category").value = s?.category || "影音会员";
@@ -166,14 +223,11 @@ function openEditor(s) {
   $("f-note").value = s?.note || "";
   $("f-auto").checked = s ? s.auto : true;
   $("f-paused").checked = s ? s.paused : false;
-  $("editor").showModal();
+  $("subEditor").showModal();
 }
-
-$("addBtn").onclick = () => openEditor(null);
-$("cancelBtn").onclick = () => $("editor").close();
-$("form").onsubmit = () => {
+$("subForm").onsubmit = () => {
   const data = {
-    id: editingId || Date.now().toString(36),
+    id: editingSubId || uid(),
     name: $("f-name").value.trim(),
     price: parseFloat($("f-price").value) || 0,
     category: $("f-category").value,
@@ -184,11 +238,109 @@ $("form").onsubmit = () => {
     auto: $("f-auto").checked,
     paused: $("f-paused").checked,
   };
-  if (editingId) subs = subs.map(s => s.id === editingId ? data : s);
-  else subs.push(data);
-  save(); render();
+  subs = editingSubId ? subs.map(s => s.id === editingSubId ? data : s) : [...subs, data];
+  saveSubs(); renderSubs();
 };
-render();
+
+/* ---------- 记账 ---------- */
+const TX_KEY = "subscription-book-tx-v1";
+let txs = JSON.parse(localStorage.getItem(TX_KEY) || "[]");
+let editingTxId = null;
+let viewMonth = fmtDate(today()).slice(0, 7);
+const saveTxs = () => localStorage.setItem(TX_KEY, JSON.stringify(txs));
+
+function shiftMonth(ym, delta) {
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+}
+function renderLedger() {
+  $("monthLabel").textContent = viewMonth.replace("-", " 年 ") + " 月";
+  const monthTxs = txs.filter(t => t.date.startsWith(viewMonth))
+                      .sort((a,b) => b.date.localeCompare(a.date));
+  const expense = monthTxs.filter(t => t.type === "expense").reduce((a,t) => a + t.amount, 0);
+  const income = monthTxs.filter(t => t.type === "income").reduce((a,t) => a + t.amount, 0);
+  $("monthExpense").textContent = money(expense);
+  let sub = `收入 ${money(income)} · 结余 ${money(income - expense)}`;
+  const byCat = {};
+  for (const t of monthTxs) if (t.type === "expense") byCat[t.category] = (byCat[t.category] || 0) + t.amount;
+  const cats = Object.entries(byCat).sort((a,b) => b[1] - a[1]);
+  if (cats.length && expense > 0)
+    sub += "<br>" + cats.map(([c,v]) => `${c} ${money(v)}（${Math.round(v/expense*100)}%）`).join(" · ");
+  $("ledgerSub").innerHTML = sub;
+
+  $("txList").innerHTML = monthTxs.length ? "" :
+    `<div class="empty">这个月还没有账<br>点下面按钮记一笔</div>`;
+  let lastDay = "";
+  for (const t of monthTxs) {
+    if (t.date !== lastDay) {
+      lastDay = t.date;
+      const h = document.createElement("div");
+      h.className = "day-title"; h.textContent = t.date;
+      $("txList").append(h);
+    }
+    const el = document.createElement("div");
+    el.className = "item";
+    el.innerHTML = `
+      <div>
+        <div class="name"></div>
+        <div class="meta">${t.category}${t.note ? " · " : ""}</div>
+        <div class="actions">
+          <button data-act="edit">编辑</button>
+          <button data-act="del" class="danger">删除</button>
+        </div>
+      </div>
+      <div class="price ${t.type === "income" ? "income" : ""}">${t.type === "income" ? "+" : "-"}${money(t.amount)}</div>`;
+    el.querySelector(".name").textContent = t.note || t.category;
+    if (t.note) el.querySelector(".meta").append(document.createTextNode(t.note));
+    el.querySelector('[data-act="edit"]').onclick = () => openTxEditor(t);
+    el.querySelector('[data-act="del"]').onclick = () => {
+      if (confirm("删除这笔账？")) { txs = txs.filter(x => x.id !== t.id); saveTxs(); renderLedger(); }
+    };
+    $("txList").append(el);
+  }
+}
+function openTxEditor(t) {
+  editingTxId = t ? t.id : null;
+  $("txEditorTitle").textContent = t ? "编辑账目" : "记一笔";
+  $("t-type").value = t?.type || "expense";
+  $("t-amount").value = t?.amount ?? "";
+  $("t-category").value = t?.category || "餐饮";
+  $("t-date").value = t?.date || fmtDate(today());
+  $("t-note").value = t?.note || "";
+  $("txEditor").showModal();
+}
+$("txForm").onsubmit = () => {
+  const data = {
+    id: editingTxId || uid(),
+    type: $("t-type").value,
+    amount: parseFloat($("t-amount").value) || 0,
+    category: $("t-category").value,
+    date: $("t-date").value,
+    note: $("t-note").value.trim(),
+  };
+  txs = editingTxId ? txs.map(t => t.id === editingTxId ? data : t) : [...txs, data];
+  saveTxs(); renderLedger();
+};
+$("prevMonth").onclick = () => { viewMonth = shiftMonth(viewMonth, -1); renderLedger(); };
+$("nextMonth").onclick = () => { viewMonth = shiftMonth(viewMonth, 1); renderLedger(); };
+
+/* ---------- 页签 ---------- */
+let page = "subs";
+function showPage(p) {
+  page = p;
+  $("tab-subs").classList.toggle("on", p === "subs");
+  $("tab-ledger").classList.toggle("on", p === "ledger");
+  $("page-subs").hidden = p !== "subs";
+  $("page-ledger").hidden = p !== "ledger";
+  $("addBtn").textContent = p === "subs" ? "＋ 记一笔订阅" : "＋ 记一笔账";
+}
+$("tab-subs").onclick = () => showPage("subs");
+$("tab-ledger").onclick = () => showPage("ledger");
+$("addBtn").onclick = () => page === "subs" ? openSubEditor(null) : openTxEditor(null);
+document.querySelectorAll("dialog .cancel").forEach(b => b.onclick = () => b.closest("dialog").close());
+
+renderSubs(); renderLedger();
 </script>
 </body>
 </html>
